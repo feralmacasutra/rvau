@@ -1,0 +1,28 @@
+name: Build installer
+
+# Builds RVAU-Setup.exe on every push to main (downloadable from the run's
+# Artifacts) and attaches it to a GitHub release when a v* tag is pushed.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y nsis unzip
+      - run: installer/build_installer.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RVAU-Setup
+          path: installer/build/RVAU-Setup.exe
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: installer/build/RVAU-Setup.exe

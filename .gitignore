@@ -24,3 +24,4 @@ tools/
 installer/build/
 *.exe
 .env
+!dist/RVAU-Setup.exe
