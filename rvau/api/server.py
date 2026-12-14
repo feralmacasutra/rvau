@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import threading
 from collections.abc import AsyncIterator
 from dataclasses import asdict, fields, replace
@@ -197,9 +198,21 @@ class Engine:
             opts = IngestOptions(diarize=req.diarize, num_speakers=req.num_speakers,
                                  enrollment_path=Path(req.enrollment_file)
                                  if req.enrollment_file else None)
+            from rvau.pipeline.ingest import make_profile_id  # noqa: PLC0415
+
             pipe = IngestPipeline(self.paths, self.settings, opts, cancel=job.cancel,
                                   progress=lambda s, f, m: progress(f"ingest:{s}", f * share, m))
-            res = pipe.run(req.name, files, consent)
+            pid = make_profile_id(req.name)
+            job.profile_id = pid
+            try:
+                res = pipe.run(req.name, files, consent, profile_id=pid)
+            except BaseException:
+                # A failed import leaves a half-written folder the library cannot
+                # show or delete; remove it (a retry gets a fresh id anyway).
+                pdir = self.paths.voices / pid
+                if pdir.is_dir() and not (pdir / "ingest_manifest.json").exists():
+                    shutil.rmtree(pdir, ignore_errors=True)
+                raise
             job.profile_id = res.profile_id
             self.hub.publish({"type": "library"})
             result: dict[str, Any] = {"profile_id": res.profile_id, "clips": res.num_clips,

@@ -6,7 +6,7 @@ import os
 
 __all__ = ["__version__"]
 
-__version__ = "0.5.2"
+__version__ = "0.5.3"
 
 if os.name == "nt":
     # Make a winget-installed FFmpeg *shared* build usable without reopening the

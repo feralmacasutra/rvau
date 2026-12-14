@@ -171,6 +171,10 @@ class ProfileBuilder:
         # 2) transcript -------------------------------------------------
         self.cancel.raise_if_cancelled()
         self.progress("transcribe", 0.0, "Transcribing the TTS prompt")
+        # A rebuild starts the TTS section fresh: an earlier failure (e.g. a
+        # transcription error that is fixed now) must not block it.
+        prof.tts.state = BuildState.PENDING
+        prof.tts.error = None
         try:
             from rvau.engine.asr import ReferenceTranscriber
 

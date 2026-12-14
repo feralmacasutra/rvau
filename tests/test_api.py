@@ -153,7 +153,8 @@ def test_import_and_build_job(env: Any, tmp_path: Path, monkeypatch: pytest.Monk
                      cancel: Any) -> None:
             self.progress, calls["options"] = progress, options
 
-        def run(self, name: str, files: list[Path], consent: Any) -> Any:
+        def run(self, name: str, files: list[Path], consent: Any,
+                profile_id: str | None = None) -> Any:
             calls["consent"] = consent
             self.progress("separate", 0.5, "separating")
             d = paths.voices / "me"

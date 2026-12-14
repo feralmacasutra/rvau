@@ -47,7 +47,7 @@ SEED_VC_PIP = "seed-vc==0.4.3"
 # on Windows. `webrtcvad-wheels` ships the same module as prebuilt wheels.
 SEED_VC_DEPS = [
     "numpy>=1.24,<2.0", "scipy>=1.10", "librosa>=0.10.2", "soundfile>=0.12.1", "pydub>=0.25.1",
-    "huggingface-hub>=0.28.1", "einops>=0.7", "munch>=4.0.0", "transformers>=4.46",
+    "huggingface-hub>=0.28.1", "einops>=0.7", "munch>=4.0.0", "transformers>=4.46,<5",
     "accelerate>=0.33", "hydra-core==1.3.2", "PyYAML>=6.0", "python-dotenv>=1.0.1",
     "jiwer==3.0.3", "argbind", "pyloudnorm", "importlib-resources", "julius", "ffmpy",
     "ipython", "rich", "matplotlib", "pystoi", "torch_stoi", "flatten-dict", "markdown2",
