@@ -51,9 +51,12 @@ SEED_VC_DEPS = [
     "accelerate>=0.33", "hydra-core==1.3.2", "PyYAML>=6.0", "python-dotenv>=1.0.1",
     "jiwer==3.0.3", "argbind", "pyloudnorm", "importlib-resources", "julius", "ffmpy",
     "ipython", "rich", "matplotlib", "pystoi", "torch_stoi", "flatten-dict", "markdown2",
-    "randomname", "protobuf", "tensorboard", "tqdm", "webrtcvad-wheels",
+    "randomname", "protobuf", "tensorboard", "tqdm", "webrtcvad-wheels", "audioread>=3.0",
 ]
 TORCH_PINS = ["torch==2.11.*", "torchaudio==2.11.*", "torchvision==0.26.*"]
+# Constraints for every engine install: keep the CUDA torch, and librosa 0.x
+# (1.x removed APIs and the audioread backend the engines still use).
+CONSTRAINTS = [*TORCH_PINS, "librosa<1"]
 GPT_SOVITS_HF_REPO = "XXXXRT/GPT-SoVITS-Pretrained"
 # Package lines RVAU manages itself (accelerator-specific) and must not let an
 # engine's requirements file overwrite.
@@ -282,7 +285,7 @@ class EngineManager:
         # Same interpreter as RVAU: shared venv.
         pins = self.root / "torch-constraints.txt"
         if not self.dry_run:
-            pins.write_text("\n".join(TORCH_PINS) + "\n", encoding="utf-8")
+            pins.write_text("\n".join(CONSTRAINTS) + "\n", encoding="utf-8")
         self._run([sys.executable, "-m", "pip", "install", "-r", filtered, "-c", pins])
         # rmvpe.pt, contentvec, HiFi-GAN pretrained G/D for 32/40/48 kHz.
         env = {**os.environ, "APPLIO_ROOT": str(self.applio_dir)}
@@ -298,7 +301,7 @@ class EngineManager:
         # Constraints keep pip from swapping the CUDA torch for a PyPI build.
         pins = self.seedvc_dir / "torch-constraints.txt"
         if not self.dry_run:
-            pins.write_text("\n".join(TORCH_PINS) + "\n", encoding="utf-8")
+            pins.write_text("\n".join(CONSTRAINTS) + "\n", encoding="utf-8")
         self._run([py, "-m", "pip", "install", *SEED_VC_DEPS, "-c", pins])
         self._run([py, "-m", "pip", "install", "--no-deps", "resemblyzer==0.1.4", SEED_VC_PIP])
         # Download the real-time DiT, its config, CAMPPlus and the vocoder now,
@@ -377,7 +380,7 @@ class EngineManager:
         try:
             pins = self.gptsovits_dir / "torch-constraints.txt"
             if not self.dry_run:
-                pins.write_text("\n".join(TORCH_PINS) + "\n", encoding="utf-8")
+                pins.write_text("\n".join(CONSTRAINTS) + "\n", encoding="utf-8")
             self._run([py, "-m", "pip", "install", "-r", filtered, "-c", pins],
                       cwd=self.gptsovits_dir)
         except EngineError:

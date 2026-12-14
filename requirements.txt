@@ -17,7 +17,8 @@ torchvision==0.26.*
 # --- Numerics / DSP --------------------------------------------------------
 numpy>=2.1,<3
 scipy>=1.14,<2
-librosa>=0.11,<2            # STFT, pitch utils, resampling helpers
+librosa>=0.11,<1            # STFT, pitch utils, resampling helpers (1.x dropped audioread; audio-separator needs it)
+audioread>=3.0              # audio-separator imports it directly
 soundfile>=0.13,<1          # libsndfile WAV/FLAC I/O (bundled DLL on Windows)
 soxr>=0.5,<2                # high-quality, low-latency resampler for the live loop
 pyloudnorm>=0.1.1,<1        # EBU R128 / ITU-R BS.1770 LUFS normalisation
