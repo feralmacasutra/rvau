@@ -42,6 +42,19 @@ def _add_torch_dll_dir() -> None:
         pass
 
 
+def load_audio_16k(path: Path) -> Any:
+    """Mono float32 at 16 kHz, the input faster-whisper expects for arrays."""
+    import numpy as np
+    import soundfile as sf
+    import soxr
+
+    data, sr = sf.read(str(path), dtype="float32", always_2d=True)
+    mono = data.mean(axis=1)
+    if sr != 16000:
+        mono = soxr.resample(mono, sr, 16000)
+    return np.ascontiguousarray(mono, dtype=np.float32)
+
+
 class ReferenceTranscriber:
     def __init__(self, device: str = "auto", model_size: str | None = None) -> None:
         self.device = device
@@ -71,7 +84,10 @@ class ReferenceTranscriber:
 
     def transcribe(self, wav: Path, language: str | None = None) -> Transcript:
         model = self._load()
-        segments, info = model.transcribe(str(wav), language=language, beam_size=5,
+        # Decode ourselves: faster-whisper's own decoder (PyAV) breaks with new
+        # PyAV releases ("open() got an unexpected keyword argument 'metadata_errors'").
+        audio = load_audio_16k(wav)
+        segments, info = model.transcribe(audio, language=language, beam_size=5,
                                           vad_filter=False, condition_on_previous_text=False)
         text = " ".join(s.text.strip() for s in segments).strip()
         lang = str(info.language)

@@ -244,20 +244,28 @@ class Engine:
             tail: list[str] = []
             frac = 0.0
             assert proc.stdout is not None
+            log_path = self.paths.root / "logs" / f"install-{task}.log"
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            logf = log_path.open("a", encoding="utf-8")
             for line in proc.stdout:
+                logf.write(line)
+                logf.flush()
                 line = line.rstrip()
                 if not line:
                     continue
-                tail = (tail + [line])[-20:]
+                tail = (tail + [line])[-200:]
                 frac += (0.95 - frac) * 0.01   # unknown length: creep towards 95 %
                 progress(task, frac, line[-200:])
                 if job.cancel.cancelled:
                     proc.terminate()
                     break
             rc = proc.wait()
+            logf.close()
             job.cancel.raise_if_cancelled()
             if rc != 0 and not (task == "vbcable" and rc == 1):
-                raise RuntimeError(f"{title} failed (exit {rc}):\n" + "\n".join(tail[-8:]))
+                fails = [ln for ln in tail if "FAILED" in ln] or tail[-6:]
+                raise RuntimeError(f"{title} failed (exit {rc}). Full log: {log_path}\n"
+                                   + "\n".join(fails[-6:]))
             return {"task": task, "exit_code": rc, "log_tail": tail[-8:]}
 
         return self.jobs.submit("setup", title, run)

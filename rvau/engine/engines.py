@@ -42,6 +42,18 @@ GIT_URLS = {
     "gpt-sovits": "https://github.com/RVC-Boss/GPT-SoVITS.git",
 }
 SEED_VC_PIP = "seed-vc==0.4.3"
+# seed-vc's dependencies (from its metadata), with resemblyzer handled apart:
+# resemblyzer needs `webrtcvad`, which is source-only and needs a C++ compiler
+# on Windows. `webrtcvad-wheels` ships the same module as prebuilt wheels.
+SEED_VC_DEPS = [
+    "numpy>=1.24,<2.0", "scipy>=1.10", "librosa>=0.10.2", "soundfile>=0.12.1", "pydub>=0.25.1",
+    "huggingface-hub>=0.28.1", "einops>=0.7", "munch>=4.0.0", "transformers>=4.46",
+    "accelerate>=0.33", "hydra-core==1.3.2", "PyYAML>=6.0", "python-dotenv>=1.0.1",
+    "jiwer==3.0.3", "argbind", "pyloudnorm", "importlib-resources", "julius", "ffmpy",
+    "ipython", "rich", "matplotlib", "pystoi", "torch_stoi", "flatten-dict", "markdown2",
+    "randomname", "protobuf", "tensorboard", "tqdm", "webrtcvad-wheels",
+]
+TORCH_PINS = ["torch==2.11.*", "torchaudio==2.11.*", "torchvision==0.26.*"]
 GPT_SOVITS_HF_REPO = "XXXXRT/GPT-SoVITS-Pretrained"
 # Package lines RVAU manages itself (accelerator-specific) and must not let an
 # engine's requirements file overwrite.
@@ -253,8 +265,7 @@ class EngineManager:
         return py
 
     def _install_torch(self, py: Path, extra: list[str] | None = None) -> None:
-        cmd: list[str | Path] = [py, "-m", "pip", "install", "torch==2.11.*", "torchaudio==2.11.*",
-                                 *(extra or [])]
+        cmd: list[str | Path] = [py, "-m", "pip", "install", *TORCH_PINS, *(extra or [])]
         idx = torch_index_url()
         if idx:
             cmd += ["--index-url", idx]
@@ -269,7 +280,10 @@ class EngineManager:
             filtered.write_text(filter_requirements(req.read_text(encoding="utf-8")),
                                 encoding="utf-8")
         # Same interpreter as RVAU: shared venv.
-        self._run([sys.executable, "-m", "pip", "install", "-r", filtered])
+        pins = self.root / "torch-constraints.txt"
+        if not self.dry_run:
+            pins.write_text("\n".join(TORCH_PINS) + "\n", encoding="utf-8")
+        self._run([sys.executable, "-m", "pip", "install", "-r", filtered, "-c", pins])
         # rmvpe.pt, contentvec, HiFi-GAN pretrained G/D for 32/40/48 kHz.
         env = {**os.environ, "APPLIO_ROOT": str(self.applio_dir)}
         self._run([sys.executable, "core.py", "prerequisites", "--pretraineds-hifigan",
@@ -281,7 +295,12 @@ class EngineManager:
         self.seedvc_dir.mkdir(parents=True, exist_ok=True)
         py = self._make_venv(self.seedvc_dir / ".venv")
         self._install_torch(py)
-        self._run([py, "-m", "pip", "install", SEED_VC_PIP])
+        # Constraints keep pip from swapping the CUDA torch for a PyPI build.
+        pins = self.seedvc_dir / "torch-constraints.txt"
+        if not self.dry_run:
+            pins.write_text("\n".join(TORCH_PINS) + "\n", encoding="utf-8")
+        self._run([py, "-m", "pip", "install", *SEED_VC_DEPS, "-c", pins])
+        self._run([py, "-m", "pip", "install", "--no-deps", "resemblyzer==0.1.4", SEED_VC_PIP])
         # Download the real-time DiT, its config, CAMPPlus and the vocoder now,
         # not on the first live session.
         worker = Path(__file__).resolve().parent / "workers" / "seedvc_worker.py"
@@ -356,7 +375,11 @@ class EngineManager:
                 lines = windows_wheel_requirements(lines)
             filtered.write_text("\n".join(lines) + "\n", encoding="utf-8")
         try:
-            self._run([py, "-m", "pip", "install", "-r", filtered], cwd=self.gptsovits_dir)
+            pins = self.gptsovits_dir / "torch-constraints.txt"
+            if not self.dry_run:
+                pins.write_text("\n".join(TORCH_PINS) + "\n", encoding="utf-8")
+            self._run([py, "-m", "pip", "install", "-r", filtered, "-c", pins],
+                      cwd=self.gptsovits_dir)
         except EngineError:
             if os.name == "nt":
                 self._check_windows_build_tools()  # raises with install steps if missing
@@ -402,8 +425,8 @@ class EngineManager:
     def require(self, name: str) -> EngineStatus:
         st = next(s for s in self.status() if s.name == name)
         if not st.installed:
-            raise EngineError(f"Engine '{name}' is not installed. Run: "
-                              f"python -m rvau.engine.engines install {name}")
+            raise EngineError(f"Voice engine '{name}' is not installed. Open System and click "
+                              "'Install voice engines', then click Build / train again.")
         return st
 
 
@@ -426,7 +449,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     mgr = EngineManager(dry_run=args.dry_run)
-    targets = ["applio", "seed-vc", "gpt-sovits"] if args.engine == "all" else [args.engine]
+    # Seed-VC first: pip-only, and it is what a new voice uses live.
+    targets = ["seed-vc", "applio", "gpt-sovits"] if args.engine == "all" else [args.engine]
     failed: list[str] = []
     for t in targets:
         print(f"\n=== Installing {t} ===")
@@ -437,8 +461,8 @@ def main(argv: list[str] | None = None) -> int:
                 mgr.install_seedvc()
             else:
                 mgr.install_gptsovits(args.ref)
-        except EngineError as exc:
-            print(f"[engines] {t} FAILED: {exc}")
+        except Exception as exc:  # noqa: BLE001 - one engine must not stop the others
+            print(f"[engines] {t} FAILED: {type(exc).__name__}: {exc}", flush=True)
             failed.append(t)
     if failed:
         print(f"\nFailed: {', '.join(failed)}. Fix the message above and re-run; finished "
