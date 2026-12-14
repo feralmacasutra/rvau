@@ -127,6 +127,7 @@ class AudioRouter:
         self._converter: LiveConverter | None = None
         self._pending_converter: LiveConverter | None = None
         self._streams: list[Any] = []
+        self._failed_api: str | None = None
         self._running = False
         self._vc_thread: threading.Thread | None = None
         self._duck_gain = 1.0
@@ -293,7 +294,8 @@ class AudioRouter:
         return round(self._io_latency_s * 1000.0 + algo + buffered, 1)
 
     # ------------------------------------------------------------------ devices
-    def _resolve(self, sel: int | str | None, direction: str) -> int | None:
+    def _resolve(self, sel: int | str | None, direction: str,
+                 exclude_apis: tuple[str, ...] = ()) -> int | None:
         if sel is None or isinstance(sel, int):
             return sel
         devices = audio_devices.list_devices()
@@ -304,36 +306,57 @@ class AudioRouter:
             if st.playback_device is None:  # Linux null sink via PULSE_SINK
                 os.environ["PULSE_SINK"] = audio_devices.LINUX_SINK_NAME
                 return self._resolve("pulse", "output")
-            return st.playback_device.index
-        api = audio_devices.preferred_host_api()
-        cands = [d for d in devices if sel.lower() in d.name.lower() and
-                 (d.is_input if direction == "input" else d.is_output)]
-        if not cands:
+            sel = st.playback_device.name
+        dev = audio_devices.find_device(devices, sel, "input" if direction == "input" else
+                                        "output", exclude_apis)
+        if dev is None:
             raise RuntimeError(f"No {direction} device matching '{sel}'")
-        preferred = [d for d in cands if d.host_api == api]
-        return (preferred or cands)[0].index
+        return dev.index
 
     def start(self, devices: DeviceChoice | None = None) -> None:
+        """Open the streams. On Windows, if a host API refuses a device (WASAPI
+        format mismatch, WDM-KS driver errors), retry on the next API."""
         import sounddevice as sd
 
         if self._running:
             return
         devices = devices or DeviceChoice()
-        in_dev = self._resolve(devices.input, "input")
-        cable_dev = self._resolve(devices.cable, "output")
-        mon_dev = self._resolve(devices.monitor, "output")
-        extra: Any = None
-        if platform.system() == "Windows":
+        excluded: tuple[str, ...] = ()
+        last: Exception | None = None
+        for _attempt in range(3):
             try:
-                extra = sd.WasapiSettings(exclusive=False)
-            except Exception:
-                extra = None
+                self._open(sd, devices, excluded)
+                return
+            except Exception as exc:  # noqa: BLE001 - PortAudioError, RuntimeError
+                last = exc
+                if isinstance(exc, RuntimeError) and "No " in str(exc)[:4]:
+                    raise
+                failed = self._failed_api
+                if platform.system() != "Windows" or not failed or failed in excluded:
+                    raise
+                log.warning("Opening audio via %s failed (%s); trying another API", failed, exc)
+                excluded = (*excluded, failed)
+        assert last is not None
+        raise last
+
+    def _open(self, sd: Any, devices: DeviceChoice, exclude_apis: tuple[str, ...]) -> None:
+        self._failed_api = None
+        in_dev = self._resolve(devices.input, "input", exclude_apis)
+        cable_dev = self._resolve(devices.cable, "output", exclude_apis)
+        mon_dev = self._resolve(devices.monitor, "output", exclude_apis)
+
+        def api_of(dev: int | None) -> str:
+            if dev is None:
+                dev = sd.default.device[0]
+            return str(sd.query_hostapis(sd.query_devices(dev)["hostapi"])["name"])
 
         def wasapi_ok(dev: int | None) -> Any:
-            if extra is None or dev is None:
+            if platform.system() != "Windows" or dev is None or "WASAPI" not in api_of(dev):
                 return None
-            info = sd.query_hostapis(sd.query_devices(dev)["hostapi"])
-            return extra if "WASAPI" in info["name"] else None
+            try:  # let Windows resample if the device is not set to 48 kHz
+                return sd.WasapiSettings(exclusive=False, auto_convert=True)
+            except TypeError:
+                return sd.WasapiSettings(exclusive=False)
 
         io = self.settings.io_block_frames
 
@@ -357,26 +380,33 @@ class AudioRouter:
             key = "max_input_channels" if kind == "input" else "max_output_channels"
             return max(1, min(2, int(info[key])))
 
+        def open_stream(factory: Any, dev: int | None, **kw: Any) -> Any:
+            try:
+                return factory(device=dev, samplerate=self.sr, blocksize=io, dtype="float32",
+                               latency="low", extra_settings=wasapi_ok(dev), **kw)
+            except Exception:
+                self._failed_api = api_of(dev)
+                raise
+
         self._running = True
         try:
-            s_in = sd.InputStream(device=in_dev, samplerate=self.sr, blocksize=io, dtype="float32",
-                                  channels=1, latency="low", callback=in_cb,
-                                  extra_settings=wasapi_ok(in_dev))
-            s_out = sd.OutputStream(device=cable_dev, samplerate=self.sr, blocksize=io,
-                                    dtype="float32", channels=channels(cable_dev, "output"),
-                                    latency="low", callback=out_cb,
-                                    extra_settings=wasapi_ok(cable_dev))
-            self._streams = [s_in, s_out]
+            s_in = open_stream(sd.InputStream, in_dev, channels=1, callback=in_cb)
+            self._streams = [s_in]
+            s_out = open_stream(sd.OutputStream, cable_dev,
+                                channels=channels(cable_dev, "output"), callback=out_cb)
+            self._streams.append(s_out)
             if mon_dev is not None and mon_dev != cable_dev:
-                s_mon = sd.OutputStream(device=mon_dev, samplerate=self.sr, blocksize=io,
-                                        dtype="float32", channels=channels(mon_dev, "output"),
-                                        latency="low", callback=mon_cb,
-                                        extra_settings=wasapi_ok(mon_dev))
-                self._streams.append(s_mon)
+                self._streams.append(open_stream(sd.OutputStream, mon_dev,
+                                                 channels=channels(mon_dev, "output"),
+                                                 callback=mon_cb))
+            for st in self._streams:
+                try:
+                    st.start()
+                except Exception:
+                    self._failed_api = api_of(st.device)
+                    raise
             self._vc_thread = threading.Thread(target=self._vc_loop, daemon=True, name="rvau-vc")
             self._vc_thread.start()
-            for s in self._streams:
-                s.start()
         except Exception:
             self.stop()
             raise
@@ -388,7 +418,8 @@ class AudioRouter:
         self.stats.devices = names
         self.stats.running = True
         self.stats.engine = self._converter.model.name if self._converter else "none"
-        log.info("Router started: %s, I/O latency %.1f ms", names, self._io_latency_s * 1000)
+        log.info("Router started: %s (%s), I/O latency %.1f ms", names,
+                 api_of(s_out.device), self._io_latency_s * 1000)
 
     def stop(self) -> None:
         self._running = False

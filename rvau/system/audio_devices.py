@@ -158,6 +158,38 @@ def preferred_host_api(system: str | None = None) -> str | None:
     return None  # Linux: whatever PortAudio exposes (ALSA via pipewire-alsa).
 
 
+# Windows host APIs, best first. WDM-KS talks to drivers directly and fails on
+# many devices ("WdmSyncIoctl ... GLE=0x490"), so it is only a last resort.
+WINDOWS_API_ORDER = ("Windows WASAPI", "MME", "Windows DirectSound", "Windows WDM-KS")
+
+
+def api_rank(host_api: str, system: str | None = None) -> int:
+    """Sort key: lower is better for the current platform."""
+    system = system or platform.system()
+    if system == "Windows":
+        return WINDOWS_API_ORDER.index(host_api) if host_api in WINDOWS_API_ORDER else 2
+    return 0 if host_api == preferred_host_api(system) else 1
+
+
+def find_device(devices: list[AudioDevice], name: str, direction: Direction,
+                exclude_apis: tuple[str, ...] = (), system: str | None = None
+                ) -> AudioDevice | None:
+    """Device by name: exact matches before substring ones, best host API first."""
+    def usable(d: AudioDevice) -> bool:
+        return (d.is_input if direction == "input" else d.is_output) and \
+            d.host_api not in exclude_apis
+    want = name.strip().lower()
+    exact = [d for d in devices if usable(d) and d.name.strip().lower() == want]
+    # MME cuts names to 31 characters, so also match on a shared prefix.
+    loose = [d for d in devices if usable(d) and d not in exact and
+             (want in d.name.lower() or (len(d.name) >= 28 and want.startswith(d.name.lower())))]
+    # Host API first (a working API beats an exact name), then exact names.
+    ranked = sorted([(api_rank(d.host_api, system), 0, d.index, d) for d in exact] +
+                    [(api_rank(d.host_api, system), 1, d.index, d) for d in loose],
+                    key=lambda t: t[:3])
+    return ranked[0][3] if ranked else None
+
+
 def _pick(devices: list[AudioDevice], pattern: str, direction: Direction,
           host_api: str | None) -> AudioDevice | None:
     rx = re.compile(pattern, re.IGNORECASE)
@@ -171,7 +203,7 @@ def _pick(devices: list[AudioDevice], pattern: str, direction: Direction,
         preferred = [d for d in matches if d.host_api == host_api]
         if preferred:
             return preferred[0]
-    return matches[0]
+    return sorted(matches, key=lambda d: api_rank(d.host_api))[0]
 
 
 def rules_for(system: str) -> tuple[VirtualCableRule, ...]:

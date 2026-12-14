@@ -50,3 +50,18 @@ def test_ffmpeg_too_new_for_torchcodec_is_skipped(tmp_path: Path) -> None:
         (d / lib).write_bytes(b"")
     assert dllpath._has_shared_ffmpeg(ok)
     assert not dllpath._has_shared_ffmpeg(new)
+
+
+def test_find_device_prefers_wasapi_then_mme_never_wdmks_first() -> None:
+    from rvau.system.audio_devices import AudioDevice, find_device
+
+    def dev(i: int, name: str, api: str) -> AudioDevice:
+        return AudioDevice(i, name, api, 0, 2, 48000.0, 0.01, 0.01)
+
+    devs = [dev(0, "CABLE Input (VB-Audio Virtual Cable)", "Windows WDM-KS"),
+            dev(1, "CABLE Input (VB-Audio Virtual C", "MME"),
+            dev(2, "CABLE Input (VB-Audio Virtual Cable)", "Windows WASAPI")]
+    name = "CABLE Input (VB-Audio Virtual Cable)"
+    assert find_device(devs, name, "output", system="Windows").index == 2
+    got = find_device(devs, name, "output", exclude_apis=("Windows WASAPI",), system="Windows")
+    assert got.index == 1  # MME (31-char name) beats WDM-KS

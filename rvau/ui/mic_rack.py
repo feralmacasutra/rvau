@@ -25,6 +25,11 @@ def _db(v: float) -> str:
     return f"{v:+.0f} dB" if v > -60 else "off"
 
 
+def _looks_virtual(name: str) -> bool:
+    n = name.lower()
+    return any(k in n for k in ("cable", "voicemeeter", "blackhole", "virtual", "rvau"))
+
+
 class MicRack(QWidget):
     def __init__(self, state: AppState, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -243,6 +248,17 @@ class MicRack(QWidget):
                 i = combo.findData(name)
                 if i >= 0:
                     combo.setCurrentIndex(i)
+        self._ensure_cable_choice()
+
+    def _ensure_cable_choice(self) -> str:
+        """A real speaker as "virtual mic" sends the voice nowhere useful: when a
+        virtual cable exists, switch such a choice back to auto-detect."""
+        cur = self.cable_combo.currentData()
+        if getattr(self, "_cable_found", False) and isinstance(cur, str) and cur != "auto" \
+                and not _looks_virtual(cur):
+            self.cable_combo.setCurrentIndex(0)
+            return f" Switched the virtual mic from '{cur}' to the cable."
+        return ""
 
     def _fill_devices(self, data: dict[str, Any]) -> None:
         api = data.get("preferred_host_api")
@@ -268,9 +284,11 @@ class MicRack(QWidget):
                 c.setCurrentIndex(i)
         cable = data.get("cable", {})
         if cable.get("found"):
+            self._cable_found = True
+            note = self._ensure_cable_choice()
             self.cable_hint.setText(f"Detected {cable.get('driver')}: "
                                     f"{cable.get('playback') or 'system sink'}. In Discord/OBS "
-                                    "pick its matching input as your microphone.")
+                                    "pick its matching input as your microphone." + note)
         else:
             self.cable_hint.setText("No virtual cable found. " + str(cable.get("hint", "")))
 
