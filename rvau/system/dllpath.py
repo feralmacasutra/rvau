@@ -24,9 +24,23 @@ _HANDLES: list[Any] = []   # keep add_dll_directory handles alive
 _DONE: str | None = None
 
 
+# torchcodec 0.11 loads FFmpeg 4-8, i.e. libavcodec majors 58-62. A newer
+# FFmpeg on PATH (avcodec-63+) makes "Could not load libtorchcodec".
+SUPPORTED_AVCODEC = range(58, 63)
+
+
+def _avcodec_major(d: Path) -> int | None:
+    for f in glob.glob(str(d / "avcodec-*.dll")):
+        tail = Path(f).stem.split("-", 1)[-1]
+        if tail.isdigit():
+            return int(tail)
+    return None
+
+
 def _has_shared_ffmpeg(d: Path) -> bool:
     try:
-        return (d / "ffmpeg.exe").is_file() and bool(glob.glob(str(d / "avcodec-*.dll")))
+        major = _avcodec_major(d)
+        return (d / "ffmpeg.exe").is_file() and major is not None and major in SUPPORTED_AVCODEC
     except OSError:
         return False
 

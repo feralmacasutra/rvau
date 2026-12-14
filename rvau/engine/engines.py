@@ -54,9 +54,10 @@ SEED_VC_DEPS = [
     "randomname", "protobuf", "tensorboard", "tqdm", "webrtcvad-wheels", "audioread>=3.0",
 ]
 TORCH_PINS = ["torch==2.11.*", "torchaudio==2.11.*", "torchvision==0.26.*"]
+TORCHCODEC_PIN = "torchcodec==0.11.*"
 # Constraints for every engine install: keep the CUDA torch, and librosa 0.x
 # (1.x removed APIs and the audioread backend the engines still use).
-CONSTRAINTS = [*TORCH_PINS, "librosa<1"]
+CONSTRAINTS = [*TORCH_PINS, TORCHCODEC_PIN, "librosa<1"]
 GPT_SOVITS_HF_REPO = "XXXXRT/GPT-SoVITS-Pretrained"
 # Package lines RVAU manages itself (accelerator-specific) and must not let an
 # engine's requirements file overwrite.
@@ -364,7 +365,10 @@ class EngineManager:
     def install_gptsovits(self, ref: str | None = None) -> None:
         sha = self._git_checkout("gpt-sovits", self.gptsovits_dir, ref)
         py = self._make_venv(self.gptsovits_dir / ".venv")
-        self._install_torch(py, extra=["torchcodec"])
+        self._install_torch(py)
+        # torchcodec from PyPI, pinned to the torch 2.11 series (an unpinned
+        # one resolves to a newer release built for a newer torch).
+        self._run([py, "-m", "pip", "install", TORCHCODEC_PIN])
         self._run([py, "-m", "pip", "install", "-r", self.gptsovits_dir / "extra-req.txt",
                    "--no-deps"], cwd=self.gptsovits_dir)
         filtered = self.gptsovits_dir / "requirements.rvau.txt"

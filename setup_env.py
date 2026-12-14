@@ -226,17 +226,16 @@ def main() -> int:
         (ROOT / d).mkdir(parents=True, exist_ok=True)
 
     # 6) Windows: FFmpeg *shared* build next to the app (no winget, no PATH edits).
+    #    Always the app's own copy: a system FFmpeg may be a version torchcodec
+    #    cannot load. fetch_ffmpeg_shared() is a no-op when it is already there.
     if os.name == "nt" and not args.no_ffmpeg and not args.dry_run:
-        from rvau.system.dllpath import find_ffmpeg_shared_dir
-        if find_ffmpeg_shared_dir() is None:
-            from rvau.system.fetch import fetch_ffmpeg_shared
-            try:
-                fetch_ffmpeg_shared(ROOT)
-            except Exception as exc:  # noqa: BLE001 - report, keep going
-                log(f"WARNING: could not download FFmpeg ({exc}). "
-                    "Use System > Install FFmpeg in the app later.")
-        else:
-            log(f"FFmpeg (shared) found: {find_ffmpeg_shared_dir()}")
+        from rvau.system.fetch import fetch_ffmpeg_shared
+        try:
+            if fetch_ffmpeg_shared(ROOT) is None:
+                log("WARNING: could not download FFmpeg. Use System > Install FFmpeg later.")
+        except Exception as exc:  # noqa: BLE001 - report, keep going
+            log(f"WARNING: could not download FFmpeg ({exc}). "
+                "Use System > Install FFmpeg in the app later.")
 
     if args.skip_doctor or args.dry_run:
         log("Done.")

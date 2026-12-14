@@ -127,8 +127,8 @@ def check_packages() -> CheckResult:
             parts.append("fail to import: " + "; ".join(f"{d} ({e})" for d, e in broken.items()))
         fix = "Run: python setup_env.py"
         if "torchcodec" in broken:
-            fix += ("  |  torchcodec needs FFmpeg *shared* libraries on PATH "
-                    "(Windows: winget install Gyan.FFmpeg.Shared).")
+            fix = ("torchcodec needs FFmpeg 4-8 *shared* libraries. Click 'Install FFmpeg' "
+                   "on the System page, then close and reopen RVAU.")
         return CheckResult("Python packages", Level.FAIL, "; ".join(parts), fix=fix,
                            details={"versions": versions, "errors": broken})
     return CheckResult("Python packages", Level.OK, f"{len(PACKAGES)} packages import cleanly",

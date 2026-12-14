@@ -40,3 +40,13 @@ def test_app_local_ffmpeg_is_first_candidate() -> None:
     first = dllpath.candidate_dirs()[0]
     assert first.parts[-2:] == ("ffmpeg", "bin")
     assert (first.parent.parent / "rvau").is_dir()
+
+
+def test_ffmpeg_too_new_for_torchcodec_is_skipped(tmp_path: Path) -> None:
+    ok, new = tmp_path / "ok", tmp_path / "new"
+    for d, lib in ((ok, "avcodec-62.dll"), (new, "avcodec-63.dll")):
+        d.mkdir()
+        (d / "ffmpeg.exe").write_bytes(b"")
+        (d / lib).write_bytes(b"")
+    assert dllpath._has_shared_ffmpeg(ok)
+    assert not dllpath._has_shared_ffmpeg(new)
