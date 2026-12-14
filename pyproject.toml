@@ -1,6 +1,6 @@
 [project]
 name = "rvau"
-version = "0.5.3"
+version = "0.5.4"
 description = "Real-Time Voice & Audio Mimicry Utility"
 requires-python = ">=3.11,<3.14"
 

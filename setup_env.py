@@ -19,6 +19,7 @@ import platform
 import shlex
 import subprocess
 import sys
+import time
 import venv
 from pathlib import Path
 
@@ -56,8 +57,21 @@ def run(cmd: list[str], dry: bool) -> None:
         return
     res = subprocess.run(cmd, check=False)
     if res.returncode != 0:
+        # Windows: antivirus or the search indexer briefly locks freshly written
+        # DLLs ("[WinError 5] Access is denied"). One retry clears most of these.
+        log(f"Command failed with exit code {res.returncode}; retrying once in 10 s...")
+        time.sleep(10)
+        res = subprocess.run(cmd, check=False)
+    if res.returncode != 0:
         log(f"Command failed with exit code {res.returncode}.")
         raise SystemExit(res.returncode)
+
+
+def dist_installed(vpy: Path, name: str) -> bool:
+    """Is distribution ``name`` installed in the venv? (metadata only, no import)"""
+    code = ("import importlib.metadata as m, sys\n"
+            f"try:\n    m.version({name!r})\nexcept m.PackageNotFoundError:\n    sys.exit(1)\n")
+    return subprocess.run([str(vpy), "-c", code], check=False).returncode == 0
 
 
 def choose_accelerator(requested: str) -> tuple[str, str | None]:
@@ -145,9 +159,16 @@ def main() -> int:
     # 2) ONNX Runtime + UVR separator with the matching provider. These two
     #    ORT wheels conflict, so remove the wrong one first.
     if accel == "cuda":
-        run(pip + ["uninstall", "-y", "onnxruntime"], args.dry_run)
+        cpu_ort = not args.dry_run and dist_installed(vpy, "onnxruntime")
+        if cpu_ort:
+            # Both wheels write the same onnxruntime/ folder: removing the CPU one
+            # deletes files the GPU one needs, so the GPU one is reinstalled below.
+            run(pip + ["uninstall", "-y", "onnxruntime"], args.dry_run)
         run(pip + ["install", "onnxruntime-gpu>=1.20,<2", "audio-separator[gpu]>=0.40,<1"],
             args.dry_run)
+        if cpu_ort:
+            run(pip + ["install", "--force-reinstall", "--no-deps", "onnxruntime-gpu>=1.20,<2"],
+                args.dry_run)
     else:
         run(pip + ["uninstall", "-y", "onnxruntime-gpu"], args.dry_run)
         run(pip + ["install", "onnxruntime>=1.20,<2", "audio-separator[cpu]>=0.40,<1"],
@@ -156,6 +177,8 @@ def main() -> int:
     # 3) Everything else. torch is already satisfied so pip will not replace it.
     req = ROOT / ("requirements-dev.txt" if args.dev else "requirements.txt")
     run(pip + ["install", "-r", str(req)], args.dry_run)
+    # Without its CPU onnxruntime dependency (see requirements.txt).
+    run(pip + ["install", "--no-deps", "faster-whisper>=1.1,<2"], args.dry_run)
 
     # 4) Guard: a dependency may have pulled torch/torchvision from PyPI (CPU build,
     #    or a torchvision compiled for another torch -> "Entry Point Not Found").
@@ -183,12 +206,21 @@ def main() -> int:
             fix += ["--index-url", TORCH_INDEX[index_key or "cu128"]]
         run(fix, args.dry_run)
 
-    # 5) ORT guard: faster-whisper depends on CPU `onnxruntime`, which shadows
-    #    onnxruntime-gpu (same import name). Put the GPU build back on top.
-    if accel == "cuda":
-        run(pip + ["uninstall", "-y", "onnxruntime"], args.dry_run)
-        run(pip + ["install", "--force-reinstall", "--no-deps", "onnxruntime-gpu>=1.20,<2"],
-            args.dry_run)
+    # 5) ORT guard: CPU `onnxruntime` (same import name) must not shadow
+    #    onnxruntime-gpu, and an interrupted install can leave the GPU build
+    #    half-overwritten. Check it loads with CUDA; otherwise reinstall it.
+    if accel == "cuda" and not args.dry_run:
+        probe_ort = [str(vpy), "-c", "import onnxruntime as o, sys; "
+                     "sys.exit(0 if 'CUDAExecutionProvider' in o.get_available_providers() else 3)"]
+        if dist_installed(vpy, "onnxruntime"):
+            run(pip + ["uninstall", "-y", "onnxruntime"], args.dry_run)
+            ort_ok = False
+        else:
+            ort_ok = subprocess.run(probe_ort, check=False, capture_output=True).returncode == 0
+        if not ort_ok:
+            log("Repairing onnxruntime-gpu.")
+            run(pip + ["install", "--force-reinstall", "--no-deps", "onnxruntime-gpu>=1.20,<2"],
+                args.dry_run)
 
     for d in ("data/voices", "data/soundboard", "models", "third_party", "logs"):
         (ROOT / d).mkdir(parents=True, exist_ok=True)

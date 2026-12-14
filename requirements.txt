@@ -41,7 +41,11 @@ torchcodec==0.11.*          # must match torch 2.11; pyannote decodes through it
 # Applio (RVC v2) installs its own pins into this venv via
 # `python -m rvau.engine.engines install applio`. Seed-VC and GPT-SoVITS get
 # separate venvs (they need numpy<2), so they are NOT listed here.
-faster-whisper>=1.1,<2      # reference transcript for GPT-SoVITS prompts
+# faster-whisper itself is installed by setup_env.py with --no-deps: it depends on
+# CPU `onnxruntime`, which would overwrite onnxruntime-gpu's files. Its other deps:
+ctranslate2>=4.0,<5         # faster-whisper backend (reference transcript for GPT-SoVITS)
+tokenizers>=0.13,<1
+av>=11
 httpx>=0.27,<1              # streaming client for the GPT-SoVITS server
 faiss-cpu>=1.9,<2           # RVC retrieval index (.index)
 transformers>=4.46,<6       # HuBERT / ContentVec feature encoders
