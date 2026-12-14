@@ -14,7 +14,7 @@ mkdir -p "$BUILD/app"
 
 # 1) App files: source only, no environments, user data or caches.
 ( cd "$ROOT" && tar cf - \
-    --exclude='./.venv' --exclude='./installer/build' --exclude='./third_party/*' \
+    --exclude='./.venv' --exclude='./.git' --exclude='./dist' --exclude='./.github' --exclude='./installer/build' --exclude='./third_party/*' \
     --exclude='./models/*' --exclude='./data/*' --exclude='./logs/*' --exclude='./ffmpeg' \
     --exclude='./downloads' --exclude='__pycache__' --exclude='.pytest_cache' \
     --exclude='.ruff_cache' --exclude='.mypy_cache' --exclude='./tests' --exclude='*.pyc' . ) \

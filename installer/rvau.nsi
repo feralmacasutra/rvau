@@ -44,6 +44,7 @@ VIAddVersionKey "LegalCopyright" "RVAU contributors"
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "Sections.nsh"
+!include "FileFunc.nsh"
 
 !define MUI_ICON "rvau.ico"
 !define MUI_UNICON "rvau.ico"
@@ -90,6 +91,10 @@ FunctionEnd
 ; ------------------------------------------------------------------ sections
 Section "!RVAU app, Python and GPU libraries (required)" SecCore
   SectionIn RO
+  ; An open RVAU (or its engine) locks files in .venv: close it first.
+  DetailPrint "Closing RVAU if it is running..."
+  nsExec::Exec `powershell -NoProfile -Command "Get-Process | Where-Object { $$_.Path -like '$INSTDIR\*' } | Stop-Process -Force"`
+  Sleep 1500
   SetOutPath "$INSTDIR"
   File /r "${SRC}\*.*"
   SetOutPath "$INSTDIR\tools"
@@ -109,7 +114,15 @@ Section "!RVAU app, Python and GPU libraries (required)" SecCore
     Abort
   ${EndIf}
 
-  !insertmacro Run "Step 2/3: app environment" '"$INSTDIR\tools\uv.exe" venv --python 3.12 --python-preference only-managed --seed --allow-existing "$INSTDIR\.venv"'
+  ; Reuse an existing environment (an update): recreating it would redownload ~4 GB.
+  ${If} ${FileExists} "$INSTDIR\.venv\Scripts\python.exe"
+    DetailPrint ""
+    DetailPrint "=== Step 2/3: app environment ==="
+    DetailPrint "Existing environment found; updating it in place."
+    StrCpy $0 0
+  ${Else}
+    !insertmacro Run "Step 2/3: app environment" '"$INSTDIR\tools\uv.exe" venv --python 3.12 --python-preference only-managed --seed --allow-existing "$INSTDIR\.venv"'
+  ${EndIf}
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "Could not create the Python environment (code $0)." /SD IDOK
     Abort
