@@ -23,7 +23,7 @@ import soxr
 
 from rvau.config import AppPaths
 from rvau.engine.backends.rvc import applio_context
-from rvau.engine.backends.worker_client import WorkerProcess
+from rvau.engine.backends.worker_client import WorkerError, WorkerProcess
 from rvau.engine.engines import EngineManager
 
 BUS_SR = 48_000
@@ -140,6 +140,7 @@ class SeedVcLiveModel:
     def realloc(self, block: int, extra: int, crossfade: int, search: int) -> None:
         if block % self.FRAME_48K:
             raise ValueError("Seed-VC needs a block size that is a multiple of 20 ms")
+        self._layout = (block, extra, crossfade, search)
         self._need = block + crossfade + search
         ce = max(self._frames(extra), self._frames(int(self.extra_dit_ms * BUS_SR / 1000)))
         resp, _ = self._w.request({
@@ -160,7 +161,15 @@ class SeedVcLiveModel:
 
     def infer(self, block: np.ndarray) -> np.ndarray:
         b16 = self._down(block)
-        resp, y = self._w.request({"cmd": "stream_block"}, b16)
+        try:
+            resp, y = self._w.request({"cmd": "stream_block"}, b16)
+        except WorkerError:
+            # The worker died (it is restarted on the next request) and lost its
+            # stream state: set it up again, then retry this block once.
+            if getattr(self, "_layout", None) is None:
+                raise
+            self.realloc(*self._layout)
+            resp, y = self._w.request({"cmd": "stream_block"}, b16)
         assert y is not None
         sr = int(resp.get("sr", self._model_sr))
         out = np.asarray(soxr.resample(y, sr, BUS_SR, quality="HQ"), dtype=np.float32)

@@ -97,6 +97,8 @@ class RouterStats:
     stream_status_flags: int = 0
     engine: str = "none"
     devices: dict[str, str] = field(default_factory=dict)
+    vc_errors: int = 0
+    last_error: str = ""
 
 
 def soft_limit(x: np.ndarray, knee: float = 0.89) -> np.ndarray:
@@ -234,9 +236,16 @@ class AudioRouter:
             try:
                 if not self.vc_step():
                     time.sleep(0.001)
-            except Exception:
-                log.exception("voice conversion failed; switching to bypass")
-                self.controls.bypass = True
+            except Exception as exc:  # noqa: BLE001
+                # Never fall back to the dry mic: the user would go out to the
+                # call with their real voice without noticing. Stay silent,
+                # report the error, keep retrying (the worker restarts itself).
+                log.exception("voice conversion failed")
+                self.stats.vc_errors += 1
+                self.stats.last_error = f"Voice conversion failed: {type(exc).__name__}: " \
+                    f"{str(exc)[-600:]}"
+                self.mic_ring.request_skip(self.mic_ring.fill)
+                time.sleep(0.5)
 
     def _duck_ramp(self, active: bool, frames: int) -> np.ndarray:
         c = self.controls

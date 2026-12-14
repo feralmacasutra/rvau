@@ -252,7 +252,7 @@ class ProfileBuilder:
         return server, backend
 
     def _build_tts(self, prof: VoiceProfile, pdir: Path, opts: BuildOptions) -> None:
-        self.progress("tts", 0.0, "Starting GPT-SoVITS")
+        self.progress("tts", 0.0, "Starting GPT-SoVITS (first start can take 5-15 minutes)")
         try:
             self.engines.require("gpt-sovits")
         except EngineError as exc:

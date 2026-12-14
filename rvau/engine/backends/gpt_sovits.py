@@ -172,6 +172,7 @@ class GptSovitsServer:
         self.port = 0
         self._proc: subprocess.Popen[bytes] | None = None
         self._log_tail: deque[str] = deque(maxlen=60)
+        self.log_path = self.paths.root / "logs" / "gpt-sovits.log"
 
     @property
     def base_url(self) -> str:
@@ -199,7 +200,9 @@ class GptSovitsServer:
         out.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
         return out
 
-    def start(self, timeout_s: float = 240.0) -> None:
+    def start(self, timeout_s: float = 900.0) -> None:
+        """First start on a new PC loads several models and can download
+        helper data (language ID, G2P), so allow up to 15 minutes."""
         if self.running:
             return
         st = self.mgr.require("gpt-sovits")
@@ -212,6 +215,8 @@ class GptSovitsServer:
             [str(st.python), "api_v2.py", "-a", "127.0.0.1", "-p", str(self.port), "-c", str(cfg)],
             cwd=self.mgr.gptsovits_dir, env=env, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, creationflags=flags)
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._log_file = self.log_path.open("w", encoding="utf-8")
         threading.Thread(target=self._drain, daemon=True, name="gptsovits-log").start()
         self._wait_ready(timeout_s)
 
@@ -220,6 +225,11 @@ class GptSovitsServer:
         for raw in self._proc.stdout:
             line = raw.decode("utf-8", "replace").rstrip()
             self._log_tail.append(line)
+            try:
+                self._log_file.write(line + "\n")
+                self._log_file.flush()
+            except (OSError, ValueError, AttributeError):
+                pass
             log.debug("[gpt-sovits] %s", line)
 
     def _wait_ready(self, timeout_s: float) -> None:
@@ -228,7 +238,8 @@ class GptSovitsServer:
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
             if not self.running:
-                raise TtsServerError("GPT-SoVITS server exited during startup:\n"
+                raise TtsServerError(f"GPT-SoVITS server exited during startup (log: "
+                                     f"{self.log_path}):\n"
                                      + "\n".join(list(self._log_tail)[-20:]))
             try:
                 # /tts without params answers 400 once the app is serving.
@@ -238,8 +249,10 @@ class GptSovitsServer:
             except httpx.HTTPError:
                 pass
             time.sleep(0.5)
+        tail = "\n".join(list(self._log_tail)[-6:]) or "(it printed nothing)"
         self.stop()
-        raise TtsServerError(f"GPT-SoVITS server not ready after {timeout_s:.0f}s")
+        raise TtsServerError(f"GPT-SoVITS server not ready after {timeout_s:.0f}s. "
+                             f"Log: {self.log_path}\n{tail}")
 
     def stop(self) -> None:
         if self._proc is None:

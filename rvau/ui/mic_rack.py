@@ -417,7 +417,12 @@ class MicRack(QWidget):
         self.latency.set_latency(lat, budget)
         self.graph.push(lat)
         self.engine_lbl.setText(str(s.get("engine", "—")))
-        self.infer_lbl.setText(f"{float(s.get('infer_ms', 0)):.1f} ms")
+        if int(s.get("vc_errors", 0) or 0) and float(s.get("infer_ms", 0) or 0) == 0.0:
+            self.infer_lbl.setText("failing - see status bar")
+            self.infer_lbl.setToolTip(str(s.get("last_error", "")))
+        else:
+            self.infer_lbl.setText(f"{float(s.get('infer_ms', 0)):.1f} ms")
+            self.infer_lbl.setToolTip("")
         self.buf_lbl.setText(f"{float(s.get('voice_buffer_ms', 0)):.0f} ms")
         self.under_lbl.setText(str(s.get("output_underruns", 0)))
         self.late_lbl.setText(str(s.get("vc_late_blocks", 0)))

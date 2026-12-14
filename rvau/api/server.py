@@ -723,8 +723,14 @@ def create_app(engine: Engine, token: str) -> FastAPI:
 async def _stats_loop(engine: Engine) -> None:
     """Push meters while audio runs (20 Hz) and a heartbeat otherwise (2 Hz)."""
     idle_div = 0
+    reported_errors = 0
     while True:
         await asyncio.sleep(1.0 / STATS_HZ)
+        st = engine.session.router.stats
+        if st.vc_errors != reported_errors:
+            if st.vc_errors > reported_errors and (reported_errors == 0 or st.vc_errors % 20 == 0):
+                engine.log_event("error", st.last_error)
+            reported_errors = st.vc_errors
         if engine.hub.client_count == 0:
             continue
         running = engine.session.audio_running
