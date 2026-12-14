@@ -1,0 +1,9 @@
+# CPU-only and Apple Silicon (MPS) stack.
+# On macOS arm64 the default PyPI torch wheel already includes MPS.
+# On Windows/Linux without an NVIDIA GPU, setup_env.py installs these from
+#   --index-url https://download.pytorch.org/whl/cpu
+torch==2.11.*
+torchaudio==2.11.*
+# Some dependencies pull torchvision in; it must come from the same index and
+# match torch exactly, or Windows shows "Entry Point Not Found ... _C_stable.pyd".
+torchvision==0.26.*

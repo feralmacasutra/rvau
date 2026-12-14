@@ -1,0 +1,10 @@
+# NVIDIA CUDA stack (primary target: Windows 10/11 + RTX GPU).
+# Installed by setup_env.py with:
+#   --index-url https://download.pytorch.org/whl/cu128
+# cu128 wheels cover Turing (RTX 20) through Blackwell (RTX 50).
+# Requires NVIDIA driver >= 570.xx (check with `nvidia-smi`).
+torch==2.11.*
+torchaudio==2.11.*
+# Some dependencies pull torchvision in; it must come from the same index and
+# match torch exactly, or Windows shows "Entry Point Not Found ... _C_stable.pyd".
+torchvision==0.26.*
