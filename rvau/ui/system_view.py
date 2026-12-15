@@ -28,7 +28,7 @@ from rvau.ui.widgets import HotkeyEdit
 
 INSTALLS = [
     ("engines", "Install voice engines",
-     "Downloads Applio RVC, Seed-VC and GPT-SoVITS with their models (several GB, "
+     "Downloads Applio RVC, Seed-VC, GPT-SoVITS and XTTS with their models (several GB, "
      "20-60 minutes). Needed to build and use voices."),
     ("ffmpeg", "Install FFmpeg", "Audio/video decoder used for importing files (~80 MB)."),
     ("vbcable", "Install VB-Cable",

@@ -403,8 +403,9 @@ class LibraryView(QWidget):
         self.d_name.setText(str(p.get("name")))
         rows = [f"<b>Speech:</b> {_minutes(p.get('dataset_seconds'))} in "
                 f"{p.get('dataset_clips', 0)} clips"]
+        tts_name = "XTTS" if (p.get("tts") or {}).get("engine") == "xtts" else "GPT-SoVITS"
         for key, label in (("zero_shot", "Zero-shot (Seed-VC)"), ("rvc", "RVC model"),
-                           ("tts", "TTS (GPT-SoVITS)")):
+                           ("tts", f"TTS ({tts_name})")):
             sec = p.get(key) or {}
             st = str(sec.get("state", "missing"))
             extra = ""

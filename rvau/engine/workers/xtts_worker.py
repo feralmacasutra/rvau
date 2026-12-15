@@ -119,6 +119,12 @@ class XttsWorker:
 
 if __name__ == "__main__":
     if "--warmup" in sys.argv:
+        # Import everything XTTS loads at run time, so a missing dependency
+        # fails the install instead of the first voice build.
+        from TTS.tts.configs.xtts_config import XttsConfig  # noqa: F401
+        from TTS.tts.layers.xtts.tokenizer import VoiceBpeTokenizer  # noqa: F401
+        from TTS.tts.models.xtts import Xtts  # noqa: F401
+
         d, c = model_files()
         print(f"xtts checkpoint ready in {d}", file=sys.stderr)
     else:

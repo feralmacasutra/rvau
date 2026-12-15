@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.9
+- XTTS: install `six` (coqui-tts imports it without declaring it; builds failed with
+  "No module named 'six'"). The XTTS install step now imports the model code, so a missing
+  dependency fails the install instead of the voice build.
+- Voice Library shows which TTS engine a voice uses (XTTS or GPT-SoVITS).
+
 ## 0.5.8
 - French TTS (and German, Spanish, Italian, Portuguese, Polish, Turkish, Russian, Dutch, Czech,
   Arabic, Hungarian, Hindi) via Coqui XTTS v2 in its own venv as a streaming worker. Profiles whose

@@ -46,6 +46,8 @@ SEED_VC_PIP = "seed-vc==0.4.3"
 # German, Spanish... Covers what GPT-SoVITS cannot (it only does en/zh/ja/ko/yue).
 # Model licence: Coqui Public Model License (non-commercial use).
 XTTS_PIP = "coqui-tts==0.28.*"
+# coqui-tts imports these without declaring them (six: TTS/tts/utils/text/punctuation.py).
+XTTS_EXTRA_DEPS = ["six"]
 # seed-vc's dependencies (from its metadata), with resemblyzer handled apart:
 # resemblyzer needs `webrtcvad`, which is source-only and needs a C++ compiler
 # on Windows. `webrtcvad-wheels` ships the same module as prebuilt wheels.
@@ -334,7 +336,8 @@ class EngineManager:
         pins = self.xtts_dir / "torch-constraints.txt"
         if not self.dry_run:
             pins.write_text("\n".join(CONSTRAINTS) + "\n", encoding="utf-8")
-        self._run([py, "-m", "pip", "install", XTTS_PIP, TORCHCODEC_PIN, "-c", pins])
+        self._run([py, "-m", "pip", "install", XTTS_PIP, *XTTS_EXTRA_DEPS, TORCHCODEC_PIN,
+                   "-c", pins])
         # Download the XTTS v2 checkpoint (~1.9 GB) now, not on the first line spoken.
         worker = Path(__file__).resolve().parent / "workers" / "xtts_worker.py"
         self._run([py, worker, "--warmup"], cwd=self.xtts_dir,
