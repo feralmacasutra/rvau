@@ -47,7 +47,9 @@ SEED_VC_PIP = "seed-vc==0.4.3"
 # Model licence: Coqui Public Model License (non-commercial use).
 XTTS_PIP = "coqui-tts==0.28.*"
 # coqui-tts imports these without declaring them (six: TTS/tts/utils/text/punctuation.py).
-XTTS_EXTRA_DEPS = ["six"]
+# transformers 5.24+ changed generate()'s cache handling and breaks XTTS's GPT
+# ("'NoneType' object has no attribute 'get_seq_length'"); 5.23 tested OK.
+XTTS_EXTRA_DEPS = ["six", "transformers==5.23.*"]
 # seed-vc's dependencies (from its metadata), with resemblyzer handled apart:
 # resemblyzer needs `webrtcvad`, which is source-only and needs a C++ compiler
 # on Windows. `webrtcvad-wheels` ships the same module as prebuilt wheels.

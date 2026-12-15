@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.10
+- XTTS: pin transformers 5.23 in its venv. transformers 5.24+ changed generate()'s cache handling,
+  so XTTS failed with "'NoneType' object has no attribute 'get_seq_length'". Verified with the
+  XTTS worker's load + streaming speak path on transformers 5.23 (fails on 5.24-5.27).
+
 ## 0.5.9
 - XTTS: install `six` (coqui-tts imports it without declaring it; builds failed with
   "No module named 'six'"). The XTTS install step now imports the model code, so a missing
