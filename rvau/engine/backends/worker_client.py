@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import sys
 import threading
 from collections import deque
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +75,46 @@ class WorkerProcess:
         if not resp.get("ok"):
             raise WorkerError(str(resp.get("error", "unknown worker error")))
         return resp, out
+
+    def request_stream(self, header: dict[str, Any], cancel: threading.Event | None = None
+                       ) -> Iterator[tuple[dict[str, Any], np.ndarray | None]]:
+        """Send one request and yield every reply frame until ``done``. If the
+        caller cancels (or stops iterating) the remaining frames are drained so
+        the channel stays in sync for the next request."""
+        with self._lock:
+            self.start()
+            assert self._proc is not None and self._proc.stdin and self._proc.stdout
+            stdout = self._proc.stdout
+            try:
+                ipc.send(self._proc.stdin, header)  # type: ignore[arg-type]
+            except (BrokenPipeError, OSError) as exc:
+                raise WorkerError(f"worker {self.script.name} died: {exc}") from exc
+            done = False
+            try:
+                while True:
+                    try:
+                        resp, out = ipc.recv(stdout)  # type: ignore[arg-type]
+                    except (ipc.IpcClosed, OSError) as exc:
+                        done = True
+                        tail = "\n".join(list(self._stderr_tail)[-10:])
+                        raise WorkerError(f"worker {self.script.name} died: {exc}\n{tail}") \
+                            from exc
+                    if not resp.get("ok"):
+                        done = True
+                        raise WorkerError(str(resp.get("error", "unknown worker error")))
+                    if resp.get("done"):
+                        done = True
+                        return
+                    if cancel is not None and cancel.is_set():
+                        continue  # drain
+                    yield resp, out
+            finally:
+                if not done:  # consumer stopped early: drain the rest
+                    with contextlib.suppress(Exception):
+                        while True:
+                            resp, _ = ipc.recv(stdout)  # type: ignore[arg-type]
+                            if resp.get("done") or not resp.get("ok"):
+                                break
 
     def stop(self, timeout: float = 5.0) -> None:
         if not self.running:

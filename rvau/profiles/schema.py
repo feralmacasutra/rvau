@@ -67,7 +67,7 @@ class RvcSection(BaseModel):
 
 
 class TtsSection(BaseModel):
-    engine: Literal["gpt-sovits"] = "gpt-sovits"
+    engine: Literal["gpt-sovits", "xtts"] = "gpt-sovits"  # xtts: fr/de/es/... (17 languages)
     model_version: str = "v2ProPlus"
     state: BuildState = BuildState.MISSING
     reference: ReferenceClip | None = None  # GPT-SoVITS requires a 3–10 s prompt

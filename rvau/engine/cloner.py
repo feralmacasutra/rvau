@@ -52,6 +52,11 @@ PREVIEW_LINES = {
     "ja": "こんにちは。これはリアルタイムで生成された私の声です。どう聞こえますか？",
     "ko": "안녕하세요. 이것은 실시간으로 생성된 제 목소리입니다. 어떻게 들리나요?",
     "yue": "你好，呢把係我用實時語音系統整出嚟嘅聲，聽落點呀？",
+    "fr": "Salut, c'est moi. Cette voix passe en direct par RVAU, voyons ce que ça donne.",
+    "de": "Hallo, ich bin's. Diese Stimme läuft live über RVAU, mal hören, wie sie klingt.",
+    "es": "Hola, soy yo. Esta voz pasa en directo por RVAU, a ver cómo suena.",
+    "it": "Ciao, sono io. Questa voce passa in diretta da RVAU, sentiamo come suona.",
+    "pt": "Olá, sou eu. Esta voz está passando ao vivo pelo RVAU, vamos ver como soa.",
 }
 TTS_PROMPT_MIN_S = 3.0
 TTS_PROMPT_MAX_S = 10.0
@@ -178,16 +183,27 @@ class ProfileBuilder:
         try:
             from rvau.engine.asr import ReferenceTranscriber
 
+            from rvau.engine.backends.xtts import XTTS_LANGS
+
             tr = ReferenceTranscriber().transcribe(prompt, language=opts.language)
             prof.tts.reference.transcript = tr.text
-            prof.tts.reference.language = tr.gpt_sovits_lang
             ref_json["transcript"] = tr.text
             (pdir / "reference" / "reference.json").write_text(json.dumps(ref_json, indent=2),
                                                                 encoding="utf-8")
-            if tr.gpt_sovits_lang is None:
+            # GPT-SoVITS for its languages (lowest latency); XTTS v2 for the rest
+            # (French, German, Spanish, Italian, Portuguese, ...).
+            if tr.gpt_sovits_lang is not None:
+                prof.tts.engine = "gpt-sovits"
+                prof.tts.reference.language = tr.gpt_sovits_lang
+            elif tr.language in XTTS_LANGS:
+                prof.tts.engine = "xtts"
+                prof.tts.reference.language = XTTS_LANGS[tr.language]
+            else:
+                prof.tts.reference.language = None
                 prof.tts.state = BuildState.FAILED
-                prof.tts.error = (f"Detected language '{tr.language}' is not supported by "
-                                  "GPT-SoVITS (en, zh, ja, ko, yue). Live voice changing still works.")
+                prof.tts.error = (f"Detected language '{tr.language}' has no TTS engine yet "
+                                  f"(supported: {', '.join(sorted(XTTS_LANGS))}, yue). "
+                                  "Live voice changing still works.")
         except Exception as exc:
             prof.tts.state = BuildState.FAILED
             prof.tts.error = f"Transcription failed: {exc}"
@@ -238,7 +254,23 @@ class ProfileBuilder:
             self._save(prof)
         self.progress("zero_shot", 1.0, f"Zero-shot: {prof.zero_shot.state.value}")
 
+    def _xtts_refs(self, prof: VoiceProfile, pdir: Path) -> list[Path]:
+        """XTTS clones best from the longest clean audio: the zero-shot anchor
+        (5-15 s) plus the TTS prompt."""
+        refs: list[Path] = []
+        if prof.zero_shot.reference is not None:
+            refs.append(pdir / prof.zero_shot.reference.file)
+        if prof.tts.reference is not None:
+            refs.append(pdir / prof.tts.reference.file)
+        return refs
+
     def _tts_runtime(self, prof: VoiceProfile, pdir: Path) -> tuple[object, object]:
+        if prof.tts.engine == "xtts":
+            from rvau.engine.backends.xtts import XttsTts
+
+            assert prof.tts.reference is not None and prof.tts.reference.language is not None
+            return None, XttsTts(self._xtts_refs(prof, pdir), prof.tts.reference.language,
+                                 self.paths)
         from rvau.engine.backends.gpt_sovits import GptSovitsClient, GptSovitsServer
         from rvau.engine.tts_engine import GptSovitsTts
 
@@ -252,9 +284,10 @@ class ProfileBuilder:
         return server, backend
 
     def _build_tts(self, prof: VoiceProfile, pdir: Path, opts: BuildOptions) -> None:
-        self.progress("tts", 0.0, "Starting GPT-SoVITS (first start can take 5-15 minutes)")
+        name = "XTTS" if prof.tts.engine == "xtts" else "GPT-SoVITS"
+        self.progress("tts", 0.0, f"Starting {name} (first start can take 5-15 minutes)")
         try:
-            self.engines.require("gpt-sovits")
+            self.engines.require("xtts" if prof.tts.engine == "xtts" else "gpt-sovits")
         except EngineError as exc:
             prof.tts.state = BuildState.PENDING
             prof.tts.error = str(exc)
@@ -417,7 +450,14 @@ class VoiceRuntime:
             self.rvc = RvcConverter(self.dir / p.rvc.model_file,
                                     self.dir / p.rvc.index_file if p.rvc.index_file else None,
                                     self.paths)
-        if with_tts and p.tts_ready:
+        if with_tts and p.tts_ready and p.tts.engine == "xtts":
+            from rvau.engine.backends.xtts import XttsTts
+
+            ref = p.tts.reference
+            assert ref is not None and ref.language is not None
+            refs = [self.dir / x.file for x in (p.zero_shot.reference, ref) if x is not None]
+            self.tts_backend = XttsTts(refs, ref.language, self.paths)
+        elif with_tts and p.tts_ready:
             from rvau.engine.backends.gpt_sovits import GptSovitsClient
             from rvau.engine.tts_engine import GptSovitsTts
 
@@ -451,6 +491,9 @@ class VoiceRuntime:
             if cls._server is not None:
                 cls._server.stop()  # type: ignore[attr-defined]
                 cls._server = None
+        from rvau.engine.backends import xtts
+
+        xtts.shutdown_shared()
 
 
 # --------------------------------------------------------------------------- CLI

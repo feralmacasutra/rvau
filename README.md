@@ -102,6 +102,7 @@ Then turn an ingested dataset into a profile and try TTS:
 | Applio RVC v2 (RMVPE + ContentVec) | long-form live conversion, TTS timbre pass | RVAU venv, in-process |
 | Seed-VC (real-time DiT) | zero-shot live conversion | own venv, worker process |
 | GPT-SoVITS v2ProPlus | streaming TTS (en, zh, ja, ko, yue) | own venv, local HTTP server |
+| Coqui XTTS v2 | streaming TTS for fr, de, es, it, pt, pl, tr, ru, nl, cs, ar, hu, hi (non-commercial licence) | own venv, IPC worker |
 
 ## Architecture
 
@@ -165,7 +166,7 @@ rvau/                                   repo root
 │   ├── engine/                        ✅ Phases 3–4
 │   │   ├── cloner.py                  ✅ profile builder + VoiceRuntime (dual-engine loader) + CLI
 │   │   ├── tts_engine.py              ✅ clause chunker, streaming queue, interrupt, RVC timbre pass
-│   │   ├── engines.py                 ✅ installs/pins Applio, Seed-VC, GPT-SoVITS
+│   │   ├── engines.py                 ✅ installs/pins Applio, Seed-VC, GPT-SoVITS, XTTS
 │   │   ├── asr.py                     ✅ faster-whisper prompt transcript
 │   │   ├── ipc.py                     ✅ framed binary IPC for worker processes
 │   │   ├── backends/

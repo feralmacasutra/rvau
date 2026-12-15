@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.8
+- French TTS (and German, Spanish, Italian, Portuguese, Polish, Turkish, Russian, Dutch, Czech,
+  Arabic, Hungarian, Hindi) via Coqui XTTS v2 in its own venv as a streaming worker. Profiles whose
+  recordings aren't en/zh/ja/ko/yue now build TTS with XTTS instead of failing. "Install voice
+  engines" adds it (~2 GB model). XTTS v2 weights are under the Coqui Public Model License
+  (non-commercial use only).
+
 ## 0.5.7
 - Live: a voice-conversion error no longer falls back to the dry mic without warning. The voice
   channel stays silent, the error shows in the status bar and meters, and conversion retries.

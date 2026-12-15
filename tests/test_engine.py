@@ -313,6 +313,43 @@ def test_worker_process_roundtrip(tmp_path: Path) -> None:
     assert not w.running
 
 
+def test_worker_request_stream_drains(tmp_path: Path) -> None:
+    script = tmp_path / "stream_worker.py"
+    script.write_text(textwrap.dedent("""
+        import os, sys
+        import numpy as np
+        out = os.fdopen(os.dup(1), "wb", buffering=0); os.dup2(2, 1)
+        from rvau.engine import ipc
+        while True:
+            try:
+                h, _ = ipc.recv(sys.stdin.buffer)
+            except ipc.IpcClosed:
+                break
+            if h["cmd"] == "speak":
+                for i in range(5):
+                    ipc.send(out, {"ok": True, "sr": 24000, "more": True},
+                             np.full(10, i, np.float32))
+                ipc.send(out, {"ok": True, "done": True})
+            else:
+                ipc.send(out, {"ok": True, "pong": True})
+    """))
+    w = WorkerProcess(Path(sys.executable), script, tmp_path, REPO)
+    chunks = [a for _, a in w.request_stream({"cmd": "speak"})]
+    assert len(chunks) == 5 and chunks[4] is not None and chunks[4][0] == 4
+    gen = w.request_stream({"cmd": "speak"})
+    next(gen)
+    gen.close()  # stop early: the rest must be drained
+    resp, _ = w.request({"cmd": "ping"})
+    assert resp.get("pong")
+    w.stop()
+
+
+def test_xtts_language_routing() -> None:
+    from rvau.engine.backends.xtts import XTTS_LANGS
+    assert XTTS_LANGS["fr"] == "fr" and XTTS_LANGS["zh"] == "zh-cn"
+    assert "xx" not in XTTS_LANGS
+
+
 # ------------------------------------------------------------------ profile builder
 def _make_ingested_profile(paths: AppPaths, pid: str, seconds_each: list[float]) -> Path:
     pdir = paths.voices / pid

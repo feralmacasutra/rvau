@@ -1,7 +1,7 @@
 """Installer and locator for the upstream voice engines.
 
     python -m rvau.engine.engines status
-    python -m rvau.engine.engines install all          # or: applio | seed-vc | gpt-sovits
+    python -m rvau.engine.engines install all          # or: applio | seed-vc | gpt-sovits | xtts
     python -m rvau.engine.engines install gpt-sovits --dry-run
 
 Why three different arrangements:
@@ -42,6 +42,10 @@ GIT_URLS = {
     "gpt-sovits": "https://github.com/RVC-Boss/GPT-SoVITS.git",
 }
 SEED_VC_PIP = "seed-vc==0.4.3"
+# XTTS v2 (Coqui, maintained fork): zero-shot TTS in 17 languages incl. French,
+# German, Spanish... Covers what GPT-SoVITS cannot (it only does en/zh/ja/ko/yue).
+# Model licence: Coqui Public Model License (non-commercial use).
+XTTS_PIP = "coqui-tts==0.28.*"
 # seed-vc's dependencies (from its metadata), with resemblyzer handled apart:
 # resemblyzer needs `webrtcvad`, which is source-only and needs a C++ compiler
 # on Windows. `webrtcvad-wheels` ships the same module as prebuilt wheels.
@@ -55,6 +59,9 @@ SEED_VC_DEPS = [
 ]
 TORCH_PINS = ["torch==2.11.*", "torchaudio==2.11.*", "torchvision==0.26.*"]
 TORCHCODEC_PIN = "torchcodec==0.11.*"
+# Accept the Coqui model licence non-interactively (shown to the user in the
+# app/README) and keep downloads inside the engine folder.
+XTTS_ENV = {"COQUI_TOS_AGREED": "1"}
 # Constraints for every engine install: keep the CUDA torch, and librosa 0.x
 # (1.x removed APIs and the audioread backend the engines still use).
 CONSTRAINTS = [*TORCH_PINS, TORCHCODEC_PIN, "librosa<1"]
@@ -184,6 +191,13 @@ class EngineManager:
     def seedvc_python(self) -> Path:
         return _venv_python(self.seedvc_dir / ".venv")
 
+    @property
+    def xtts_dir(self) -> Path:
+        return self.root / "xtts"
+
+    def xtts_python(self) -> Path:
+        return _venv_python(self.xtts_dir / ".venv")
+
     def gptsovits_python(self) -> Path:
         return _venv_python(self.gptsovits_dir / ".venv")
 
@@ -312,6 +326,21 @@ class EngineManager:
                   env={**os.environ, "PYTHONPATH": str(self.paths.root)})
         self._record("seed-vc", pip=SEED_VC_PIP)
 
+    # ------------------------------------------------------------ XTTS
+    def install_xtts(self) -> None:
+        self.xtts_dir.mkdir(parents=True, exist_ok=True)
+        py = self._make_venv(self.xtts_dir / ".venv")
+        self._install_torch(py)
+        pins = self.xtts_dir / "torch-constraints.txt"
+        if not self.dry_run:
+            pins.write_text("\n".join(CONSTRAINTS) + "\n", encoding="utf-8")
+        self._run([py, "-m", "pip", "install", XTTS_PIP, TORCHCODEC_PIN, "-c", pins])
+        # Download the XTTS v2 checkpoint (~1.9 GB) now, not on the first line spoken.
+        worker = Path(__file__).resolve().parent / "workers" / "xtts_worker.py"
+        self._run([py, worker, "--warmup"], cwd=self.xtts_dir,
+                  env={**os.environ, "PYTHONPATH": str(self.paths.root), **XTTS_ENV})
+        self._record("xtts", pip=XTTS_PIP)
+
     # ------------------------------------------------------------ GPT-SoVITS
     def _check_windows_build_tools(self) -> None:
         """Fallback hint when a source build is needed after all: MSVC + CMake."""
@@ -427,6 +456,9 @@ class EngineManager:
                                 self.gptsovits_dir, gp,
                                 lock.get("gpt-sovits", {}).get("commit"),
                                 "streaming TTS server (own venv)"))
+        xp = self.xtts_python()
+        out.append(EngineStatus("xtts", xp.exists() and "xtts" in lock, self.xtts_dir, xp, None,
+                                "multilingual TTS incl. French (own venv)"))
         return out
 
     def require(self, name: str) -> EngineStatus:
@@ -443,7 +475,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     ins = sub.add_parser("install")
-    ins.add_argument("engine", choices=("all", "applio", "seed-vc", "gpt-sovits"))
+    ins.add_argument("engine", choices=("all", "applio", "seed-vc", "gpt-sovits", "xtts"))
     ins.add_argument("--ref", help="git commit/tag to pin (applio / gpt-sovits)")
     ins.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
@@ -457,7 +489,8 @@ def main(argv: list[str] | None = None) -> int:
 
     mgr = EngineManager(dry_run=args.dry_run)
     # Seed-VC first: pip-only, and it is what a new voice uses live.
-    targets = ["seed-vc", "applio", "gpt-sovits"] if args.engine == "all" else [args.engine]
+    targets = (["seed-vc", "applio", "xtts", "gpt-sovits"] if args.engine == "all"
+               else [args.engine])
     failed: list[str] = []
     for t in targets:
         print(f"\n=== Installing {t} ===")
@@ -466,6 +499,8 @@ def main(argv: list[str] | None = None) -> int:
                 mgr.install_applio(args.ref)
             elif t == "seed-vc":
                 mgr.install_seedvc()
+            elif t == "xtts":
+                mgr.install_xtts()
             else:
                 mgr.install_gptsovits(args.ref)
         except Exception as exc:  # noqa: BLE001 - one engine must not stop the others
