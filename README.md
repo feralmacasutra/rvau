@@ -13,6 +13,8 @@ Primary target: **Windows 10/11 + NVIDIA RTX (CUDA, fp16)**. macOS (MPS) and Lin
 
 ## Install on Windows (one click)
 
+Direct download: [dist/RVAU-Setup.exe](dist/RVAU-Setup.exe). See [CHANGELOG.md](CHANGELOG.md) for what changed.
+
 Download **RVAU-Setup.exe** and double-click it. No admin rights and no
 command line are needed. It installs into `%LOCALAPPDATA%\RVAU` and adds
 Start menu and desktop shortcuts.
